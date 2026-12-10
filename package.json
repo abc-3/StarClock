@@ -1,5 +1,5 @@
 {
-  "name": "syncronicity_watch",
+  "name": "starclock",
   "version": "2022.10.02-23.48.41",
   "scripts": {
     "build": "gulp -f ./build/gulpfile.js --cwd ./ --continue",

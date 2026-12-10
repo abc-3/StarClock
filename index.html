@@ -1,56 +1,66 @@
-<!DOCTYPE html>
-<html lang="en" >
-<head>
-  <meta charset="UTF-8">
-  <title>G-sync</title>
-  <script src="https://d3js.org/d3.v7.min.js"></script>
-  <link rel='stylesheet' href='https://fonts.googleapis.com/css?family=Montserrat:400,700'>
-  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.131.2/build/three.min.js"></script>
-<link rel='stylesheet' href='https://fonts.googleapis.com/css?family=PT+Mono'><link rel="stylesheet" href="./style.css">
-<link rel="icon" href="favicon.ico" type="image/x-icon">
-</head>
-<body>
-  <!-- <h1 id="center" class="off"><span>2023</span></h1> -->
-  <!-- <h1 id="center" class="off">🌖</h1> -->
-<h1 id="center" class="off">G<span>sync</span></h1>
-<!-- <h1 id="center" class="off"></span></h1>  -->
-<div id="clock">
-  <ul id="second">
-  </ul>
-  <ul id="minute">
-  </ul>
-  <ul id="hour">
-  </ul>
-  <ul id="day">
-  </ul>
-  <ul id="month">
-  </ul> 
-  <ul id="year">
-  </ul> 
-  <div class="sun">
-		<canvas id="sun" width="100" height="100"></canvas>
-	</div>
-  <div class="moon">
-		<canvas id="moon" width="100" height="100"></canvas>
-	</div>
-  <div class="mercury">
-		<canvas id="mercury" width="100" height="100"></canvas>
-	</div>
-	<div class="venus">
-		<canvas id="venus" width="100" height="100"></canvas>
-	</div>
-  <div class="mars">
-		<canvas id="mars" width="100" height="100"></canvas>
-	</div>
-  <div class="jupiter">
-		<canvas id="jupiter" width="100" height="100"></canvas>
-	</div>
-  <div class="saturn">
-		<canvas id="saturn" width="100" height="100"></canvas>
-	</div>
-  <script  src="./clock.js"></script>
-</div>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10151c">
+    <meta name="description" content="StarClock: a rotating timepiece with approximate planetary positions and an orbital animation.">
+    <title>StarClock</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main class="app">
+      <section id="clock" class="clock" aria-label="StarClock timepiece">
+        <ul id="second" class="dial dial--seconds" aria-hidden="true"></ul>
+        <ul id="minute" class="dial dial--minutes" aria-hidden="true"></ul>
+        <ul id="hour" class="dial dial--hours" aria-hidden="true"></ul>
+        <ul id="day" class="dial dial--days" aria-hidden="true"></ul>
+        <ul id="month" class="dial dial--months" aria-hidden="true"></ul>
+        <ul id="year" class="dial dial--year" aria-hidden="true"></ul>
+        <div id="planet-layer" class="planet-layer" aria-hidden="true"></div>
+        <button id="clock-center" class="clock-center" type="button" aria-label="Open ephemeris controls">
+          <span aria-hidden="true">✦</span>
+        </button>
+      </section>
 
-</body>
+      <aside id="ephemeris-panel" class="ephemeris-panel" aria-labelledby="panel-title" hidden>
+        <header class="panel-header">
+          <div>
+            <h1 id="panel-title">StarClock</h1>
+            <p>Approximate planetary positions</p>
+          </div>
+          <button id="close-panel" class="icon-button" type="button" aria-label="Close ephemeris panel">×</button>
+        </header>
+
+        <form id="ephemeris-form">
+          <label>
+            Date
+            <input id="ephemeris-date" name="date" type="date" required>
+          </label>
+          <div class="coordinate-fields">
+            <label>
+              Latitude
+              <input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" value="0" required>
+            </label>
+            <label>
+              Longitude
+              <input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" value="0" required>
+            </label>
+          </div>
+          <button id="locate-location" class="secondary-button" type="button">Use my location</button>
+          <button class="primary-button" type="submit">Update positions</button>
+        </form>
+
+        <p id="status" class="status" role="status" aria-live="polite">Set a date and update positions to begin.</p>
+        <ol id="position-list" class="position-list"></ol>
+
+        <div class="panel-actions">
+          <button id="animate" class="primary-button" type="button" disabled>Animate positions</button>
+          <button id="reset" class="secondary-button" type="button">Reset clock</button>
+        </div>
+      </aside>
+    </main>
+    <script type="module" src="./clock.js"></script>
+  </body>
 </html>

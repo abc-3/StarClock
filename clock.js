@@ -1,242 +1,314 @@
-d = new Date();
-Y = d.getFullYear()
-M = d.getMonth()
-DD = new Date(Y, M+1, 0).getDate();
-const latitude = null;
-const longitude = null;
+import { calculateApproximatePositions } from "./ephemeris.mjs";
 
-const options = {
-  method: 'GET',
-  params: String(DD)+"."+String(M+1)+"."+String(Y),
-  headers: {'API-Key': 'KEY'}
+const byId = (id) => {
+  const element = document.getElementById(id);
+  if (!element) {
+    throw new Error(`StarClock is missing the required #${id} element.`);
+  }
+  return element;
 };
 
-async function getPositions (url, data={}) {
-  const response = await fetch(url, data);
-  return response.json()
-}
-// p = getPositions("", options)
+const clock = byId("clock");
+const panel = byId("ephemeris-panel");
+const dateInput = byId("ephemeris-date");
+const latitudeInput = byId("latitude");
+const longitudeInput = byId("longitude");
+const status = byId("status");
+const positionList = byId("position-list");
+const animateButton = byId("animate");
+const planetLayer = byId("planet-layer");
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-function draw() {
-  for (let i = 0; i < 60; i++) {
-    let x = i < 10 ? "0"+i : i;
-    $("#second").append("<li data-item=" + x + ">" + x + "</li>");
-  }
-  for (i = 0; i < 60; i++) {
-    let x = i < 10 ? "0"+i : i;
-    $("#minute").append("<li data-item=" + x + ">" + x + "</li>");
-  }
-  for (i = 1; i <= DD; i++) {
-    let x = i < 10 ? "0"+i : i;
-    $("#day").append("<li data-item=" + x + ">" + x + "</li>")
-  }
-  for (i = 1; i <= 24; i++) {
-    // let x = i % 12 + 1
-    x = i < 10 ? "0"+i : i;
-    $("#hour").append("<li data-item=" + x + ">" + x + "</li>");
-  }
-  for (i = 1; i <= 12; i++) {
-    let x = i < 10 ? "0"+i : i;
-    $("#month").append("<li data-item=" + x + ">" + x + "</li>")
-  }
-  for (i = 5; i <= 360; i+=5) {
-    let x = i < 10 ? "00"+i : i;
-    x = i < 100 ? "0"+i : i;
-    if (i == 5) {
-      $("#year").append("<li data-item=" + i + ">***</li>");
-    }
-    else {
-      $("#year").append("<li data-item=" + x + ">" + x + "</li>");
-    }
-  }
+const ringSettings = {
+  second: { radius: 0.42, count: 60 },
+  minute: { radius: 0.35, count: 60 },
+  hour: { radius: 0.28, count: 24 },
+  day: { radius: 0.205, count: 31 },
+  month: { radius: 0.13, count: 12 },
+  year: { radius: 0.485, count: 72 },
+};
+
+let positions = null;
+let selectedLongitude = null;
+let animationVersion = 0;
+let previousCalendarKey = "";
+
+function localDateValue(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-function geoloc() {
-  const status = document.querySelector('#status');
-  function success(position) {
-    latitude  = position.coords.latitude;
-    longitude = position.coords.longitude;
-    status.textContent = '';
+function buildRing(id, values, radius) {
+  const ring = byId(id);
+  const { count } = ringSettings[id];
+  const clockRadius = clock.clientWidth * radius;
+  const items = document.createDocumentFragment();
+
+  values.forEach((value, index) => {
+    const item = document.createElement("li");
+    const angle = (360 * index) / count;
+    item.dataset.index = String(index);
+    item.textContent = value;
+    item.style.transform = `rotate(${angle}deg) translateX(${clockRadius}px) rotate(${-angle}deg)`;
+    if (id === "year" && index % 3 !== 0) {
+      item.className = "minor-tick";
+    }
+    items.append(item);
+  });
+
+  ring.replaceChildren(items);
+}
+
+function updateRing(id, index, count, angle = (360 * index) / count) {
+  const ring = byId(id);
+  const radius = clock.clientWidth * ringSettings[id].radius;
+  ring.style.transform = "none";
+  ring.querySelectorAll("li").forEach((item, itemIndex) => {
+    if (id === "year") {
+      const isActive = itemIndex === index;
+      const showLabel = itemIndex % 3 === 0 && !isActive;
+      const label = showLabel ? `${String(itemIndex * 5).padStart(3, "0")}°` : "";
+      if (item.textContent !== label) {
+        item.textContent = label;
+      }
+      item.classList.toggle("minor-tick", !showLabel);
+    }
+    item.classList.toggle("active", itemIndex === index);
+    const positionAngle = (360 * itemIndex) / count - angle;
+    item.style.transform =
+      `rotate(${positionAngle}deg) translateX(${radius}px) rotate(${-positionAngle}deg)`;
+  });
+}
+
+function refreshDials(now = new Date()) {
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const calendarKey = `${now.getFullYear()}-${now.getMonth()}-${daysInMonth}`;
+
+  if (calendarKey !== previousCalendarKey) {
+    buildRing("day", Array.from({ length: daysInMonth }, (_, i) => String(i + 1).padStart(2, "0")), ringSettings.day.radius);
+    previousCalendarKey = calendarKey;
   }
-  function error() {
-    status.textContent = 'Unable to retrieve your location';
+
+  const second = now.getSeconds();
+  const minute = now.getMinutes();
+  const hour = now.getHours();
+  const day = now.getDate() - 1;
+  const month = now.getMonth();
+  const yearStart = new Date(now.getFullYear(), 0, 1);
+  const yearLength = new Date(now.getFullYear() + 1, 0, 1) - yearStart;
+  const yearProgress = ((now - yearStart) / yearLength) * 360;
+  const yearAngle = Math.round((selectedLongitude ?? yearProgress) / 5) * 5;
+
+  updateRing("second", second, ringSettings.second.count);
+  updateRing("minute", minute, ringSettings.minute.count);
+  updateRing("hour", hour, ringSettings.hour.count);
+  updateRing("day", day, daysInMonth);
+  updateRing("month", month, ringSettings.month.count);
+  updateRing("year", Math.round(yearAngle / 5) % ringSettings.year.count, ringSettings.year.count, yearAngle);
+}
+
+function initializeDials() {
+  const now = new Date();
+  const numericValues = (count, start = 0) =>
+    Array.from({ length: count }, (_, index) => String(index + start).padStart(2, "0"));
+
+  buildRing("second", numericValues(60), ringSettings.second.radius);
+  buildRing("minute", numericValues(60), ringSettings.minute.radius);
+  buildRing("hour", numericValues(24), ringSettings.hour.radius);
+  buildRing("month", numericValues(12, 1), ringSettings.month.radius);
+  buildRing(
+    "year",
+    Array.from({ length: ringSettings.year.count }, (_, index) =>
+      index % 3 === 0 ? `${String(index * 5).padStart(3, "0")}°` : ""
+    ),
+    ringSettings.year.radius
+  );
+  dateInput.value = localDateValue(now);
+  refreshDials(now);
+}
+
+function reflowDials() {
+  Object.entries(ringSettings).forEach(([id, settings]) => {
+    const values = Array.from(byId(id).children, (item) => item.textContent);
+    buildRing(id, values, settings.radius);
+  });
+  refreshDials();
+}
+
+function showPositions(data, date, latitude, longitude) {
+  positionList.replaceChildren();
+
+  data.forEach((body) => {
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    const details = document.createElement("span");
+    const zodiac = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"];
+    const sign = zodiac[Math.floor(body.longitude / 30)];
+
+    name.textContent = body.name;
+    details.textContent = `${body.longitude.toFixed(2)}° ${sign} · ${body.latitude.toFixed(2)}° latitude`;
+    item.append(name, details);
+    positionList.append(item);
+  });
+
+  status.textContent =
+    `Approximate geocentric positions for ${date} at 12:00 UTC. ` +
+    `Observer coordinates: ${latitude.toFixed(4)}, ${longitude.toFixed(4)}; they do not alter this model. ` +
+    "The degree dial aligns the Sun to the center line.";
+}
+
+function clearMarkers() {
+  animationVersion += 1;
+  planetLayer.replaceChildren();
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, reduceMotion.matches ? 0 : milliseconds));
+}
+
+function positionMarker(marker, longitude, radius) {
+  const angle = (longitude * Math.PI) / 180;
+  marker.style.left = `${50 + Math.cos(angle) * radius * 100}%`;
+  marker.style.top = `${50 + Math.sin(angle) * radius * 100}%`;
+}
+
+async function animatePositions() {
+  if (!positions) {
+    return;
   }
+
+  clearMarkers();
+  const currentAnimation = animationVersion;
+  const markers = positions.map((body, index) => {
+    const marker = document.createElement("div");
+    const label = document.createElement("span");
+    const slug = body.name.toLowerCase();
+
+    marker.className = `planet-marker planet--${slug}`;
+    marker.setAttribute("aria-label", body.name);
+    label.className = "planet-label";
+    label.textContent = body.name;
+    marker.append(label);
+    planetLayer.append(marker);
+    return { body, index, marker };
+  });
+
+  status.textContent = "Animation: gathering the planets at the center.";
+  for (const { marker } of markers) {
+    marker.classList.add("visible");
+    await wait(100);
+    if (currentAnimation !== animationVersion) return;
+  }
+
+  status.textContent = "Animation: tracing the planets outward.";
+  markers.forEach(({ marker, index }) => {
+    positionMarker(marker, (310 + index * 51.4) % 360, 0.06 + index * 0.008);
+  });
+  await wait(900);
+  if (currentAnimation !== animationVersion) return;
+
+  markers.forEach(({ marker, index }) => {
+    positionMarker(marker, (310 + index * 51.4) % 360, 0.16 + index * 0.012);
+  });
+  await wait(900);
+  if (currentAnimation !== animationVersion) return;
+
+  status.textContent = "Animation: placing the planets at their approximate longitudes.";
+  markers.forEach(({ body, marker }) => {
+    positionMarker(marker, body.longitude - selectedLongitude, 0.465);
+  });
+  await wait(900);
+  if (currentAnimation !== animationVersion) return;
+  status.textContent = "Planets are aligned to the Sun and shown around the outer circumference.";
+}
+
+function handleEphemerisUpdate(event) {
+  event.preventDefault();
+  const date = dateInput.value;
+  const latitude = Number(latitudeInput.value);
+  const longitude = Number(longitudeInput.value);
+
+  if (!date || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    status.textContent = "Enter a valid date, latitude, and longitude.";
+    return;
+  }
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    status.textContent = "Latitude must be between -90 and 90; longitude must be between -180 and 180.";
+    return;
+  }
+
+  try {
+    positions = calculateApproximatePositions(date);
+    selectedLongitude = positions.find((body) => body.name === "Sun").longitude;
+    clearMarkers();
+    showPositions(positions, date, latitude, longitude);
+    refreshDials();
+    animateButton.disabled = false;
+  } catch (error) {
+    positions = null;
+    selectedLongitude = null;
+    animateButton.disabled = true;
+    status.textContent = error instanceof Error ? error.message : "Unable to calculate planetary positions.";
+  }
+}
+
+function useLocation() {
   if (!navigator.geolocation) {
-    status.textContent = 'Geolocation is not supported by your browser';
-  } else {
-    status.textContent = 'Locating…';
-    navigator.geolocation.getCurrentPosition(success, error);
+    status.textContent = "Location access is not available in this browser.";
+    return;
   }
+
+  status.textContent = "Requesting your location…";
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      latitudeInput.value = coords.latitude.toFixed(5);
+      longitudeInput.value = coords.longitude.toFixed(5);
+      status.textContent = "Location added. Update positions to continue.";
+    },
+    (error) => {
+      status.textContent =
+        error.code === error.PERMISSION_DENIED
+          ? "Location permission was denied. You can enter coordinates instead."
+          : "Unable to retrieve your location. You can enter coordinates instead.";
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+  );
 }
 
-function set_time() {
-  const month_deg = 30;
-  const day_deg = (360 / DD);
-  const hour_deg = 15;
-  const minsec_deg = 6;
-  const year_deg = 5;
-  $("#second li").each(function (index) {
-    $(this).css({
-      transform:
-        "rotateZ(" + minsec_deg * index + "deg) translateX(" + Number(200) + "px)"
-    });
-  });
-  $("#minute li").each(function (index) {
-    $(this).css({
-      transform:
-        "rotateZ(" + minsec_deg * index + "deg) translateX(" + Number(170) + "px)"
-    });
-  });
-  $("#hour li").each(function (index) {
-    $(this).css({
-      transform:
-        "rotateZ(" + hour_deg * index + "deg) translateX(" + Number(140) + "px)"
-    });
-  });
-  $("#day li").each(function (index) {
-    $(this).css({
-      transform:
-        "rotateZ(" + day_deg * index + "deg) translateX(" + Number(110) + "px)"
-    });
-  });
-  $("#month li").each(function (index) {
-    $(this).css({
-      transform:
-        "rotateZ(" + month_deg * index + "deg) translateX(" + Number(80) + "px)"
-    });
-  });
-  $("#year li").each(function (index) {
-    $(this).css({
-      transform:
-        "rotateZ(" + year_deg * index + "deg) translateX(" + Number(230) + "px)"
-    });
-  });
+function resetTimepiece() {
+  clearMarkers();
+  positions = null;
+  selectedLongitude = null;
+  animateButton.disabled = true;
+  positionList.replaceChildren();
+  dateInput.value = localDateValue();
+  latitudeInput.value = "0";
+  longitudeInput.value = "0";
+  status.textContent = "Set a date and update positions to begin.";
+  refreshDials();
 }
 
-//TIMER
-function sec(ts, timer) {
-  TS = ts % 60;
-  deg = (360 / 60) * ts;
-  $("#second li").removeClass("active");
-  $("#second li").eq(TS).addClass("active");
-  $("#second").css({ transform: "rotateZ(-" + deg + "deg)" });
-  ts++;
-  if (timer)
-    setTimeout(function () {
-      sec(ts, timer);
-    }, TIME * 1000);
-}
-
-function min(tm, timer) {
-  TM = tm % 60;
-  deg = (360 / 60) * tm;
-  $("#minute li").removeClass("active");
-  $("#minute li").eq(TM).addClass("active");
-  $("#minute").css({ transform: "rotateZ(-" + deg + "deg)" });
-  tm++;
-  if (timer)
-    setTimeout(function () {
-      min(tm, timer);
-    }, TIME * 60000);
-}
-
-function day(td, days, timer) {
-  TD = td % days;
-  deg = (360 / days) * td;
-  $("#day li").removeClass("active");
-  $("#day li").eq(TD).addClass("active");
-  $("#day").css({ transform: "rotateZ(-" + deg + "deg)" });
-  td++;
-  if (timer)
-    setTimeout(function () {
-      day(td, timer);
-    }, TIME * 3600000);
-}
-
-function hour(th, timer) {
-  TH = th % 24;
-  deg = (360 / 24) * th;
-  $("#hour li").removeClass("active");
-  $("#hour li").eq(TH).addClass("active");
-  $("#hour").css({ transform: "rotateZ(-" + deg + "deg)" });
-  th++;
-  if (timer)
-    setTimeout(function () {
-      hour(th, timer);
-    }, TIME * 3600000);
-}
-
-function month(tm, timer) {
-  TM = tm % 12;
-  deg = (360 / 12) * tm;
-  $("#month li").removeClass("active");
-  $("#month li").eq(TM).addClass("active");
-  $("#month").css({ transform: "rotateZ(-" + deg + "deg)" });
-  tm++;
-  if (timer)
-    setTimeout(function () {
-      month(tm, timer);
-    }, TIME * 120000);
-}
-
-function year(deg, timer) {
-  $("#year li").removeClass("active");
-  $("#year li").eq(0).addClass("active");
-  $("#year").css({ transform: "rotateZ(-" + deg + "deg)" });
-}
-
-//CLOCK
-function clock() {
-    d = new Date();
-    D = d.getDate()-1;
-    H = d.getHours();
-    MM = d.getMinutes();
-    S = d.getSeconds();
-    M = d.getMonth();
-    Y = d.getFullYear()
-    DD = new Date(Y, M+1, 0).getDate();
-    month(M, 0);
-    day(D, DD, 0);
-    hour(H, 0);
-    min(MM, 0);
-    sec(S, 0);
-    year(0, 0);
-    setTimeout(function () {
-	clock();
-    }, 1000);
-}
-
-function center() {
-
-  setTimeout(function(){
-    console.log("Change to time center.");
-    $('h1').fadeOut("slow", function() {
-      $(this).text('');
-    }).fadeIn();
-    $('h1 span').fadeOut("slow", function() {
-      $(this).text('');
-    }).fadeIn(); 
-    $('h1').fadeIn("slow", function() {
-      $(this).css("fontSize", "96px");
-      $(this).css("left", "50%");
-      $(this).css("top", "50%");
-      $(this).text("⏚");
-    }); 
-  }, 3000);
-}
-
-$(document).ready(function () {
-  draw();
-  set_time();
-  //CLOCK
-  clock();
-  center();
-  //LIGHT
-  $("h1").click(function () {
-    $(this).toggleClass("off");
-    $("body").toggleClass("off");
-    $("li").toggleClass("off");
-  });
-
+byId("clock-center").addEventListener("click", () => {
+  panel.hidden = false;
+  dateInput.focus();
+});
+byId("close-panel").addEventListener("click", () => {
+  panel.hidden = true;
+  byId("clock-center").focus();
+});
+byId("ephemeris-form").addEventListener("submit", handleEphemerisUpdate);
+byId("locate-location").addEventListener("click", useLocation);
+animateButton.addEventListener("click", animatePositions);
+byId("reset").addEventListener("click", resetTimepiece);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !panel.hidden) {
+    panel.hidden = true;
+    byId("clock-center").focus();
+  }
 });
 
+initializeDials();
+window.setInterval(() => refreshDials(), 1000);
+window.addEventListener("resize", reflowDials);
