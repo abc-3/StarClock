@@ -2,6 +2,8 @@
 
 StarClock is a browser-based timepiece with concentric dials for the current time and calendar. Its ephemeris panel calculates approximate longitudes for the Sun, Moon, Mercury, Venus, Mars, Jupiter, and Saturn, then animates their positions around the clock's outer circumference.
 
+**Live site:** [StarClock on GitHub Pages](https://abc-3.github.io/StarClock/)
+
 ## Use
 
 Open `index.html` in a modern browser. Select the star at the center of the clock to open the controls.
