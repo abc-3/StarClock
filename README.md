@@ -1,27 +1,26 @@
 # StarClock
 
-StarClock is a browser-based timepiece with concentric dials for the current time and calendar. Its ephemeris panel calculates approximate longitudes for the Sun, Moon, Mercury, Venus, Mars, Jupiter, and Saturn, then animates their positions around the clock's outer circumference.
+A clock with date and time dials, plus an animated view of the planets.
 
-**Live site:** [StarClock on GitHub Pages](https://abc-3.github.io/StarClock/)
+**Live site:** [StarClock](https://abc-3.github.io/StarClock/)
 
-## Use
+## How to use it
 
-Open `index.html` in a modern browser. Select the star at the center of the clock to open the controls.
+1. Click the star at the center of the clock.
+2. Choose a date. You can also add your location, or ask the browser to fill it in.
+3. Select **Update positions** to see the planet estimates.
+4. Select **Animate positions** to watch the planets move around the clock.
+5. Select **Reset clock** to clear the display and return to today.
 
-1. Choose a date and enter observer coordinates, or use the browser's location prompt.
-2. Select **Update positions** to calculate and display the approximate positions.
-3. Select **Animate positions** to see the staged movement from the clock center to the outer ring. The ring aligns the Sun's longitude with the center line; the remaining planets are positioned relative to it.
-4. Select **Reset clock** to clear the ephemeris display.
+StarClock runs in your browser and does not need an account or API key. Location is optional and is shown for reference; it does not affect the estimates.
 
-The clock runs locally in the browser and does not require an API key or a server. Location access is optional.
+## About the planet positions
 
-## Approximation
+The positions are simplified estimates for noon UTC on the selected date. They are for illustration, not for navigation or planning astronomical observations.
 
-The planetary model uses simplified orbital periods and eccentricities with Kepler's equation. Results are intended for visualization, not navigation, observation planning, or scientific use. They are geocentric and calculated for 12:00 UTC on the selected date; the entered coordinates are displayed for reference and do not change the calculation. The degree dial highlights the Sun's longitude to the nearest 5 degrees; exact calculated values are shown in the panel.
+## Tests
 
-## Development
-
-Run the focused ephemeris tests with:
+Run the ephemeris tests with:
 
 ```sh
 node --test tests/ephemeris.test.mjs
